@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mrfit"
+version = "0.1.0"
+description = "Fast dictionary matching for MR fingerprinting"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["torch>=2.4", "numpy", "triton>=3.0; sys_platform == 'linux'"]
+
+[project.optional-dependencies]
+pd = ["antstorch @ git+https://github.com/ANTsX/ANTsTorch.git@1996f2670c60613e6fee6054381bce1ad9987e09"]
+examples = ["matplotlib"]
+dev = ["pytest", "pre-commit", "black", "isort"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+mrfit = ["weights/*.pt"]
+
+[tool.isort]
+profile = "black"
+
+[tool.black]
+line-length = 88
+target-version = ["py311"]

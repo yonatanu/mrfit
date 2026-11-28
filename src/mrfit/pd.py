@@ -30,8 +30,8 @@ def correct_pd(
         image[None, None],
         mask=foreground[None, None],
         shrink_factor=shrink_factor,
-        convergence={"iters": [50, 35, 20], "tol": 0.001},
-        spline_param=(1,) * pd.ndim,
+        convergence={"iters": [100, 70, 40], "tol": 0.001},
+        spline_param=(2,) * pd.ndim,
         return_bias_field=True,
     )[0, 0]
     return (image * (bias[foreground].median() / bias)).to(pd)

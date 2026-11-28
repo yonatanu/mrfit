@@ -28,35 +28,51 @@ def measure(matcher, x, field, repeats):
     }
 
 
-def score(maps, reference):
+def score(maps, reference, regions=None):
     pred, target = maps.pd.flatten().double(), reference.pd.flatten().double()
     positive = target > 0
+    # Use the same full-volume PD scale for every scoring region.
     energy = pred.dot(pred)
     scale = pred.dot(target) / energy if energy > 0 else 0.0
     pd_error = (scale * pred[positive] - target[positive]).abs() / target[positive]
-    errors = {}
+    regions = regions or {}
+    errors = {region: {} for region in regions}
     for name, unit, absolute in (
-        ("t1", "ms", (maps.t1 - reference.t1).abs()),
-        ("t2", "ms", (maps.t2 - reference.t2).abs()),
+        ("t1", "ms", (maps.t1 - reference.t1).abs().flatten()),
+        ("t2", "ms", (maps.t2 - reference.t2).abs().flatten()),
         ("pd_relative", "percent", pd_error),
     ):
-        absolute = absolute.flatten()
         multiplier = 100 if name == "pd_relative" else 1
-        errors[f"{name}_mae_{unit}"] = (
-            multiplier * absolute.mean().item() if absolute.numel() else None
-        )
-        ordered = absolute.sort().values
-        for label, permille in (
-            ("p50", 500),
-            ("p90", 900),
-            ("p99", 990),
-            ("p99_9", 999),
-        ):
-            rank = (permille * ordered.numel() + 999) // 1000
-            errors[f"{name}_{label}_{unit}"] = (
-                multiplier * ordered[rank - 1].item() if rank else None
-            )
+        summarize(errors, name, unit, absolute, multiplier)
+        for region, mask in regions.items():
+            selected = mask[positive] if name == "pd_relative" else mask
+            summarize(errors[region], name, unit, absolute[selected], multiplier)
     return errors
+
+
+def summarize(result, name, unit, absolute, multiplier):
+    result[f"{name}_mae_{unit}"] = (
+        multiplier * absolute.mean().item() if absolute.numel() else None
+    )
+    ordered = absolute.sort().values
+    for label, permille in (("p50", 500), ("p90", 900), ("p99", 990), ("p99_9", 999)):
+        rank = (permille * ordered.numel() + 999) // 1000
+        result[f"{name}_{label}_{unit}"] = (
+            multiplier * ordered[rank - 1].item() if rank else None
+        )
+
+
+def load_brain_mask(path, shape):
+    import nibabel as nib
+    import numpy as np
+
+    values = np.asarray(nib.load(path).dataobj)
+    if values.shape != tuple(shape) or not np.all((values == 0) | (values == 1)):
+        raise ValueError("Expected a binary brain mask on the case grid")
+    mask = torch.from_numpy((values != 0).ravel())
+    if not mask.any():
+        raise ValueError("The brain mask is empty")
+    return mask
 
 
 def main():
@@ -87,6 +103,8 @@ def main():
     if "b1" in case and case["b1"].shape != coeffs.shape[1:]:
         raise ValueError("B1 shape must match the spatial dimensions")
     field = case["b1"].reshape(-1) if "b1" in case else torch.ones(x.shape[1])
+    mask_path = args.data / "fisp-3t-brain-mask.nii.gz"
+    brain = load_brain_mask(mask_path, coeffs.shape[1:]) if mask_path.exists() else None
     fixed_b1 = None if "b1" in case else 1.0
     dictionary = Dictionary(
         args.data / "fisp-3t-dictionary-reference.pt", fixed_b1=fixed_b1
@@ -110,10 +128,16 @@ def main():
         "warmup_full_volumes": 1,
         "timed_repeats": args.repeats,
         "network_batch_size": args.batch_size,
-        "p90_definition": "Nearest-rank 90th percentile of absolute voxel errors over the full field of view (ms).",
-        "percentile_definition": "Nearest rank; full volume for absolute T1/T2 error (ms), positive reference PD for globally scaled absolute relative PD error (%).",
+        "p90_definition": "Nearest-rank 90th percentile within each scoring region.",
+        "percentile_definition": "Nearest rank. Top-level errors cover the full volume. Regional errors use the named mask. Relative PD error (%) uses positive reference PD and one least-squares scale per method fitted over the full volume.",
         "methods": {},
     }
+    regions = {"pd_foreground": reference.pd.flatten() > 0.05}
+    if brain is not None:
+        regions["brain"] = brain
+        result["brain_mask"] = mask_path.name
+    result["scoring_voxels"] = {name: int(mask.sum()) for name, mask in regions.items()}
+    result["foreground_definition"] = "Raw fine-grid reference relative PD > 0.05."
     names = ["native", "small", "large"]
     if args.compile:
         names.extend(["small-compiled", "large-compiled"])
@@ -131,7 +155,7 @@ def main():
                 compile=name.endswith("-compiled"),
             )
         maps, timing = measure(matcher, x, field, args.repeats)
-        result["methods"][name] = {**timing, **score(maps, reference)}
+        result["methods"][name] = {**timing, **score(maps, reference, regions)}
         print(name, result["methods"][name], flush=True)
         del matcher, maps
         gc.collect()

@@ -11,13 +11,8 @@ def save_figure(volume, path, pd_threshold=0.05, *, mask_pd=None):
     import numpy as np
     from matplotlib.colors import Normalize
 
-    shape = volume["t1"].shape
     # Slice axes in the supplied array are axial, coronal, sagittal.
-    axial, coronal, sagittal = (
-        round(0.41 * (shape[0] - 1)),
-        shape[1] // 2,
-        shape[2] // 2,
-    )
+    axial, coronal, sagittal = (size // 2 for size in volume["t1"].shape)
     fig = plt.figure(figsize=(9, 7.8), facecolor="black")
     grid = fig.add_gridspec(
         3, 3, left=0.076, right=0.89, bottom=0.02, top=0.96, hspace=0, wspace=0

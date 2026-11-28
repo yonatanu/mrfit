@@ -183,3 +183,27 @@ def test_pd_score_without_signal():
         metrics = score(prediction, reference)
         assert metrics["pd_relative_mae_percent"] == expected
         assert metrics["pd_relative_p99_9_percent"] == expected
+
+
+def test_regional_benchmark_errors_use_full_volume_pd_scale():
+    from mrfit import Maps
+    from scripts.benchmark import score
+
+    timing_ref = torch.zeros(4)
+    timing_pred = torch.tensor([10.0, 20.0, 30.0, 40.0])
+    pd = torch.tensor([0.0, 0.05, 0.5, 1.0])
+    reference = Maps(timing_ref, timing_ref, pd)
+    prediction = Maps(timing_pred, timing_pred, torch.ones(4))
+    brain = torch.tensor([True, False, True, False])
+    regions = {"brain": brain, "pd_foreground": pd > 0.05}
+    result = score(prediction, reference, regions)
+
+    assert result["brain"]["t1_mae_ms"] == 20
+    assert result["brain"]["t1_p50_ms"] == 10
+    assert result["pd_foreground"]["t2_p90_ms"] == 40
+    scale = pd.double().mean().item()
+    expected = 100 * abs(scale - 0.5) / 0.5
+    assert result["brain"]["pd_relative_mae_percent"] == pytest.approx(expected)
+    assert result["pd_foreground"]["pd_relative_p90_percent"] == pytest.approx(
+        100 * abs(scale - 1)
+    )

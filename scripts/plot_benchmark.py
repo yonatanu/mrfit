@@ -13,11 +13,15 @@ def plot(result, path):
     methods = result["methods"]
     suffix = "-compiled" if "small-compiled" in methods else ""
     names = ("native", "small" + suffix, "large" + suffix)
+    brain = "brain" in result.get("scoring_voxels", {})
+    errors = {
+        name: methods[name]["brain"] if brain else methods[name] for name in names
+    }
     metrics = [("t1", "ms"), ("t2", "ms")]
-    if all(methods[name].get("pd_relative_mae_percent") is not None for name in names):
+    if all(errors[name].get("pd_relative_mae_percent") is not None for name in names):
         metrics.append(("pd_relative", "percent"))
     p90_available = {
-        key: all(methods[name].get(f"{key}_p90_{unit}") is not None for name in names)
+        key: all(errors[name].get(f"{key}_p90_{unit}") is not None for name in names)
         for key, unit in metrics
     }
     labels = ("Native", "Small", "Large")
@@ -31,7 +35,10 @@ def plot(result, path):
         1, len(metrics) + 1, figsize=(3.3 * (len(metrics) + 1), 3.45), facecolor="black"
     )
     fig.subplots_adjust(left=0.039, right=0.985, top=0.73, bottom=0.11, wspace=0.24)
-    fig.text(0.03, 0.89, "Full-volume fitting", color="white", fontsize=17)
+    title = (
+        "Full-volume speedup and brain-only errors" if brain else "Full-volume fitting"
+    )
+    fig.text(0.03, 0.89, title, color="white", fontsize=17)
     handles = [Patch(facecolor="#cbd2da", label="Mean absolute error")]
     if any(p90_available.values()):
         handles.append(
@@ -94,7 +101,7 @@ def plot(result, path):
     for ax, (key, unit) in zip(axes[1:], metrics):
         fmt = "%.2f" if key == "t1" else "%.3f"
         has_p90 = p90_available[key]
-        means = [methods[name][f"{key}_mae_{unit}"] for name in names]
+        means = [errors[name][f"{key}_mae_{unit}"] for name in names]
         bars = ax.bar(
             x - 0.19 if has_p90 else x,
             means,
@@ -103,7 +110,7 @@ def plot(result, path):
         )
         ax.bar_label(bars, fmt=fmt, padding=4, color="white", fontsize=8)
         if has_p90:
-            percentiles = [methods[name][f"{key}_p90_{unit}"] for name in names]
+            percentiles = [errors[name][f"{key}_p90_{unit}"] for name in names]
             outlines = ax.bar(
                 x + 0.19,
                 percentiles,

@@ -12,7 +12,7 @@ dependencies = ["torch>=2.4", "numpy", "triton>=3.0; sys_platform == 'linux'"]
 
 [project.optional-dependencies]
 pd = ["antstorch @ git+https://github.com/ANTsX/ANTsTorch.git@1996f2670c60613e6fee6054381bce1ad9987e09"]
-examples = ["matplotlib"]
+examples = ["matplotlib", "nibabel"]
 dev = ["pytest", "pre-commit", "black", "isort"]
 
 [tool.setuptools.packages.find]

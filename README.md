@@ -4,7 +4,9 @@ MRFit estimates T1, T2 and relative proton density (PD) from reconstructed magne
 
 ![Full-volume small-model T1, T2 and relative PD maps in axial, sagittal and coronal views](benchmarks/fisp-3t-maps.png)
 
-![Full-volume speedup and errors in T1, T2, and relative PD for classical matching and compiled MRFit models](benchmarks/fisp-3t-speed-accuracy.png)
+![Full-volume fitting speedup and brain-mask errors for T1, T2 and relative PD](benchmarks/fisp-3t-speed-accuracy.png)
+
+Speedup measures fitting time over the full volume. T1, T2 and relative PD errors are computed within the supplied brain mask. The [FISP 3T matcher card](matcher-cards/fisp-3t.md) reports the full error percentiles over voxels with reference PD > 0.05.
 
 ## Install
 
@@ -18,21 +20,24 @@ python -m pip install -e '.[examples]'
 
 ## Download the FISP 3T data
 
-The [FISP 3T archive on Google Drive](https://drive.google.com/file/d/1Xxni-5h9kqJHIHzn9-Yb2tgab9Sps6TM/view?usp=sharing) is 2.42 GiB. From the repository root, run the commands below to download, verify, and extract it.
+The [FISP 3T archive on Google Drive](https://drive.google.com/file/d/1Xxni-5h9kqJHIHzn9-Yb2tgab9Sps6TM/view?usp=sharing) is 2.41 GiB. From the repository root, run the commands below to download, verify, and extract it.
 
 ```bash
 curl -fL 'https://drive.usercontent.google.com/download?id=1Xxni-5h9kqJHIHzn9-Yb2tgab9Sps6TM&export=download&confirm=t' -o mrfit-fisp-3t.zip &&
-  echo 'e8efa972709567f5e218850abac64b9c029d3c01045b18585d8cada752fc7195  mrfit-fisp-3t.zip' | sha256sum -c - &&
+  echo '322db11e38b5f53c532a4e509f569e2e826e4d049e1a1b305f882c424d43b75b  mrfit-fisp-3t.zip' | sha256sum -c - &&
   unzip mrfit-fisp-3t.zip
 ```
 
 | File under `data/` | Contents |
 |---|---|
-| `fisp-3t-case.pt` | Five complex coefficients per voxel (`coeffs[5, 220, 220, 220]`) and the measured relative transmit field on the same grid (`b1[220, 220, 220]`). |
+| `fisp-3t-case.pt` | A 3T MAGNETOM Cima.X brain scan with five complex coefficients per voxel (`coeffs[5, 220, 220, 220]`) and the measured relative transmit field on the same grid (`b1[220, 220, 220]`). |
+| `fisp-3t-brain-mask.nii.gz` | Binary brain mask on the case grid for reproducing the benchmark figure. |
 | `fisp-3t-dictionary-native.pt` | Classical baseline dictionary, 160 × 176 × 51 T1/T2/b1 grid, b1 from 0.70 to 1.20. |
 | `fisp-3t-dictionary-training.pt` | Dictionary used to label training examples, 319 × 351 × 100, b1 from 0.70 to 1.20. |
 | `fisp-3t-dictionary-reference.pt` | Fine-grid dictionary used to score predictions, 637 × 701 × 101, b1 from 0.70 to 1.30. |
 | `fisp-3t-sequence.pt` | Flip-angle and timing schedules, the 500 × 5 complex subspace `basis`, and grids for all three dictionaries. |
+
+The **native dictionary** is the baseline for classical matching. Its grid keeps the fingerprint search fast while retaining useful T1 and T2 resolution for 3T brain mapping. For example, it samples T1 in 20 ms steps around 1000 ms and T2 in 2 ms steps around 80 ms. For the 3T FISP acquisition and matching approach, see [Cao et al. (2022)](https://doi.org/10.1002/mrm.29194).
 
 For inference alone, `unzip mrfit-fisp-3t.zip data/fisp-3t-case.pt` suffices. The demo and benchmark read the measured b1 map from the case file. For reconstructions without a map, MRFit uses nominal b1 = 1.
 
@@ -43,7 +48,7 @@ python scripts/demo.py --model fisp-3t-small --out results/maps.pt --figure resu
 python scripts/demo.py --model fisp-3t-large --out results/maps-large.pt
 ```
 
-The script saves full-volume T1 and T2 maps in milliseconds and relative PD scaled to a maximum of 1. Add `--figure` to save a figure like the one at the top of this README. The display cutoff (`--pd-threshold`, default 0.05) applies only to the figure.
+The script saves full-volume T1 and T2 maps in milliseconds and relative PD scaled to a maximum of 1. The figure shows the central axial, sagittal and coronal slices (index 110 on each axis for this example). The README figure uses the small model with the N4 correction shown below. The display cutoff (`--pd-threshold`, default 0.05) applies only to the figure.
 
 For a reconstruction in memory, pass a complex tensor shaped `(rank, *spatial)`. The optional b1 map and boolean mask have shape `spatial`. The pretrained networks expect coefficients in the supplied basis and its original coefficient order. The basis is supplied in `fisp-3t-sequence.pt`.
 
@@ -69,13 +74,13 @@ python -m pip install -e '.[pd]'
 python scripts/demo.py --model fisp-3t-small --correct-pd --shrink-factor 3 --out results/maps-n4.pt --figure results/maps-n4.png
 ```
 
-Correction is off by default. N4 estimates the field where the original relative PD exceeds 0.05. The shrink factor (default 3) controls the sampling along each spatial axis during the fit. MRFit applies the field to the full PD map and sets its median gain in the foreground to one. Corrected PD can exceed one. T1 and T2 use the original fit. Enable it on a 2D or 3D reconstruction in Python with the same options.
+Correction is off by default. N4 estimates the field where the original relative PD exceeds 0.05. The cubic spline mesh uses 2, 4 and 8 spans per axis across three fitting levels, with iteration limits of 100, 70 and 40 and a convergence tolerance of 0.001. The shrink factor (default 3) controls the sampling along each spatial axis during the fit. MRFit applies the field to the full PD map and sets its median gain in the foreground to one. Corrected PD can exceed one. T1 and T2 use the original fit. Enable it on a 2D or 3D reconstruction in Python with the same options.
 
 ```python
 maps = matcher.match(recon, b1=b1_map, correct_pd=True, shrink_factor=3)
 ```
 
-## Full-volume benchmark
+## FISP 3T benchmark
 
 ```bash
 python scripts/benchmark.py --compile --repeats 5 --out results/benchmark.json
@@ -84,17 +89,17 @@ python scripts/plot_benchmark.py --results results/benchmark.json --out results/
 
 To redraw the chart on CPU from the included measurements, pass `--results benchmarks/fisp-3t-full.json` to the plotting script.
 
-We ran this benchmark on one NVIDIA RTX A6000. Each method fitted all **10,648,000 voxels** of the FISP 3T example using its measured b1 map. The table reports the median and range of five synchronized runs after one full-volume warmup per method. Running the script measures timing and peak memory on your own GPU. Timing includes transfers from CPU coefficients to GPU and back to CPU maps. Loading, compilation, reference generation and scoring are outside the timed interval. Peak memory includes the model weights or dictionary resident on the GPU.
+We ran this benchmark on one NVIDIA RTX A6000. Each method fitted all **10,648,000 voxels** of the FISP 3T example using its measured b1 map. The table reports the median and range of five synchronized runs after one full-volume warmup per method. Timing includes transfers from CPU coefficients to GPU and back to CPU maps. Loading, compilation, reference generation and scoring are outside the timed interval. Peak GPU memory includes the model weights or dictionary.
 
-| Method | Median time (s) | Range (s) | Peak GPU (MiB) | T1 MAE (ms) | T2 MAE (ms) | PD relative MAE |
+| Method | Median time (s) | Range (s) | Peak GPU (MiB) | Brain T1 MAE (ms) | Brain T2 MAE (ms) | Brain PD relative MAE |
 |---|---:|---:|---:|---:|---:|---:|
-| Native dictionary | 16.082 | 16.071 to 16.101 | 152 | 5.58 | 1.100 | 0.461% |
-| Small | 1.545 | 1.541 to 1.554 | 794 | 1.72 | 0.586 | 0.168% |
-| Small, compiled | 1.120 | 1.103 to 1.530 | 1,050 | 1.72 | 0.586 | 0.168% |
-| Large | 3.818 | 3.790 to 3.832 | 1,568 | 1.63 | 0.578 | 0.162% |
-| Large, compiled | 3.512 | 3.478 to 3.531 | 2,080 | 1.63 | 0.578 | 0.162% |
+| Native dictionary | 15.959 | 15.939 to 16.047 | 152 | 6.30 | 1.734 | 0.580% |
+| Small | 1.545 | 1.525 to 1.548 | 794 | 1.99 | 1.181 | 0.306% |
+| Small, compiled | 1.142 | 1.105 to 1.493 | 1,050 | 1.99 | 1.181 | 0.306% |
+| Large | 3.814 | 3.784 to 3.838 | 1,568 | 1.93 | 1.173 | 0.303% |
+| Large, compiled | 3.509 | 3.490 to 3.520 | 2,080 | 1.93 | 1.173 | 0.303% |
 
-The chart compares the native dictionary with both compiled models. Speedup is the ratio of median fitting times. Whiskers show the range across timed model runs. Solid bars show mean errors and dashed outlines show the 90th percentile (nearest rank). T1 and T2 use absolute errors in milliseconds across all voxels. The reference is classical matching on the fine grid, with continuous predictions for MRFit. The networks clip b1 to their training range (0.70 to 1.20), and each dictionary uses its nearest b1 grid point. PD errors are absolute relative differences (%) over voxels with positive reference PD, after fitting one global scale factor. The display threshold has no role in scoring. Individual timings and software versions are in [the benchmark record](benchmarks/fisp-3t-full.json).
+The figure compares the native dictionary with both compiled models. Solid bars show mean absolute error and dashed outlines show the 90th percentile against fine-grid dictionary matching in the 1,648,299 brain-mask voxels. The card gives the scoring definitions and detailed results. [FISP 3T matcher card](matcher-cards/fisp-3t.md) · [Benchmark record](benchmarks/fisp-3t-full.json)
 
 ## Train on a dictionary
 
@@ -163,31 +168,9 @@ python -m pip install -e '.[dev]'
 python -m pytest -q
 ```
 
-## Appendix: full-volume error percentiles
-
-Absolute voxelwise errors against fine-grid matching on the 3T example. T1 and T2 include all 10,648,000 voxels. Relative PD uses the 10,485,605 voxels with positive reference PD after fitting one global scale. Percentiles use nearest rank.
-
-| Measure | Method | Median | P90 | P99 | P99.9 |
-|---|---|---:|---:|---:|---:|
-| T1 (ms) | Native dictionary | 5.00 | 10.00 | 50.00 | 100.00 |
-| T1 (ms) | Small | 1.28 | 2.43 | 12.96 | 47.70 |
-| T1 (ms) | Small, compiled | 1.28 | 2.43 | 12.96 | 47.70 |
-| T1 (ms) | Large | 1.27 | 2.39 | 11.74 | 41.21 |
-| T1 (ms) | Large, compiled | 1.27 | 2.39 | 11.74 | 41.21 |
-| T2 (ms) | Native dictionary | 0.500 | 1.000 | 10.500 | 65.000 |
-| T2 (ms) | Small | 0.173 | 0.476 | 6.108 | 66.991 |
-| T2 (ms) | Small, compiled | 0.173 | 0.476 | 6.108 | 66.991 |
-| T2 (ms) | Large | 0.173 | 0.474 | 5.952 | 63.946 |
-| T2 (ms) | Large, compiled | 0.173 | 0.474 | 5.952 | 63.946 |
-| Relative PD (%) | Native dictionary | 0.363 | 0.910 | 1.935 | 4.224 |
-| Relative PD (%) | Small | 0.113 | 0.284 | 1.294 | 4.573 |
-| Relative PD (%) | Small, compiled | 0.113 | 0.284 | 1.294 | 4.573 |
-| Relative PD (%) | Large | 0.111 | 0.278 | 1.193 | 4.336 |
-| Relative PD (%) | Large, compiled | 0.111 | 0.278 | 1.193 | 4.336 |
-
 ## License
 
-The MRFit code and all pretrained models are available under the [MIT License](LICENSE). The FISP 3T example ZIP, including the scan, measured b1 map, dictionaries and sequence file, is available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). When sharing the data, credit the MRFit repository, link to the license, and indicate any changes.
+The MRFit code and all pretrained models are available under the [MIT License](LICENSE). The FISP 3T example ZIP, including the scan, measured b1 map, brain mask, dictionaries and sequence file, is available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). When sharing the data, credit the MRFit repository, link to the license, and indicate any changes.
 
 ### How to cite
 
@@ -195,6 +178,6 @@ If you use MRFit in a publication, please cite the [MRFit repository](./). If yo
 
 > We used the MRFit 3T example dataset from the [MRFit repository](./).
 
-## Supported sequences
+## Sequence matcher cards
 
-- **FISP 3T**. Acquisition and reconstruction methods are described in [Cao et al., 2022](https://onlinelibrary.wiley.com/doi/full/10.1002/mrm.29194) and [Urman et al., 2026](https://onlinelibrary.wiley.com/doi/full/10.1002/mrm.70500).
+- [FISP 3T](matcher-cards/fisp-3t.md). Acquisition and reconstruction methods are described in [Cao et al., 2022](https://onlinelibrary.wiley.com/doi/full/10.1002/mrm.29194) and [Urman et al., 2026](https://onlinelibrary.wiley.com/doi/full/10.1002/mrm.70500).

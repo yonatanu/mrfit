@@ -1,0 +1,23 @@
+name: Tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CUDA_VISIBLE_DEVICES: ""
+      OMP_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pre-commit
+      - run: pre-commit run --all-files
+      # CPU builds avoid several GB of CUDA libraries. The N4 dependency needs torchvision.
+      - run: python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+      # A regular install also checks that the package contains the networks.
+      - run: python -m pip install --no-cache-dir '.[dev,examples,pd]'
+      - run: python -m pytest

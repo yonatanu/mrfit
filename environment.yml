@@ -1,0 +1,10 @@
+name: mrfit
+channels: [conda-forge]
+dependencies:
+  - python=3.12
+  - pip
+  - git
+  - unzip
+  - pip:
+      - torch==2.13.0
+      - -e .[examples]
